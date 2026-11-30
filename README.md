@@ -10,9 +10,9 @@ The [IMD Worker](https://github.com/Identity-md/desktop) app sets this box up fr
 
 ## You need
 
-- A Mac with [Docker Desktop](https://www.docker.com/products/docker-desktop/) running and about 3 GB free. The worker only takes jobs while the Mac is awake.
+- A Mac with [Docker Desktop](https://www.docker.com/products/docker-desktop/) running and about 3 GB free, or a Linux machine with Docker Engine. The worker only takes jobs while the computer is awake.
 - An [IMD seat](https://imd.fun/seats/) in a wallet you control. A seat runs one machine at a time.
-- A Claude plan that includes Claude Code, or a ChatGPT plan for Codex. The box signs in on its own, apart from the Mac.
+- A Claude plan that includes Claude Code, or a ChatGPT plan for Codex. The box signs in on its own, apart from the host.
 
 ## Set it up
 
@@ -62,7 +62,7 @@ The worker updates itself between jobs. `./box update` refreshes the rest: Linux
 
 What other jobs can still reach: the agent's login inside the box (use a separate Claude or ChatGPT account if that matters) and the worker's own device key. Your wallet and seat never live here.
 
-`./box check` proves the walls from inside a box started with the worker's own flags: the user, its capabilities, the Mac's files, the firewall, the Mac, your router, IPv6, the internet, the browser, the read jail, and a jailed root against the firewall. The picture above is its output.
+`./box check` proves the walls from inside a box started with the worker's own flags: the user, its capabilities, the host's files, the firewall, the host, your router, IPv6, the internet, the browser, the read jail, and a jailed root against the firewall. On Linux it reads the default gateway with `ip route` (on macOS, `route -n get default`) and gives the box `host.docker.internal`, which Docker Engine does not add by itself. The picture above is its output.
 
 ## Website jobs
 
