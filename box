@@ -21,11 +21,14 @@ cpus() { local n; n=$(docker info --format '{{.NCPU}}' 2>/dev/null || echo 4); [
 # --init starts a small process first, to clear what jobs leave behind: the worker can't, and what
 # Claude's sandbox orphans (bwrap, socat) otherwise piles up, about 50 a day, toward --pids-limit.
 # It alone stays root, and a job can neither read it nor signal it.
+# host.docker.internal names this computer. Docker Desktop adds it; Linux Engine does not, and
+# entrypoint.sh can only refuse the name when it resolves. host-gateway is the same mapping Desktop uses.
 RUN=(
   --cap-drop ALL --cap-add NET_ADMIN --cap-add SETUID --cap-add SETGID --cap-add SETPCAP --cap-add CHOWN
   --security-opt no-new-privileges:true
   --security-opt "seccomp=$(pwd)/seccomp.json" --security-opt systempaths=unconfined
   --init
+  --add-host=host.docker.internal:host-gateway
   --cpus "$(cpus)" --memory 6g --pids-limit 2048
   -v "$VOLUME:/home/imd"
 )
@@ -37,6 +40,24 @@ RUN=(
 JUROR=(--cap-add DAC_READ_SEARCH -v imd-juror-home:/var/lib/imd-juror -v imd-juror-code:/opt/imd-juror)
 
 running() { [ "$(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" = "true" ]; }
+
+# The host's default IPv4 gateway, which a plain container can often reach. `route -n get default`
+# is macOS; `ip -4 route` is Linux. If neither yields an IPv4 address, 192.168.1.1 is the last guess
+# (what this script used to use whenever the macOS command printed nothing, including on Linux).
+default_router() {
+  local r=""
+  r=$(route -n get default 2>/dev/null | awk '/gateway/ {print $2; exit}')
+  if [[ "$r" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf '%s\n' "$r"
+    return
+  fi
+  r=$(ip -4 route show default 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "via") { print $(i + 1); exit }}')
+  if [[ "$r" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf '%s\n' "$r"
+    return
+  fi
+  printf '%s\n' "192.168.1.1"
+}
 # What the worker runs on: claude or codex, or either with Grok beside it on the X work (claude,grok). Kept
 # beside this script.
 runtime() { cat .runtime 2>/dev/null || echo claude; }
@@ -118,9 +139,9 @@ case "${1:-}" in
     ;;
   check)
     # Proves the walls hold, from inside the box: the same flags the worker runs with. The
-    # router is this Mac's real default gateway, which a plain container can reach.
-    router=$(route -n get default 2>/dev/null | awk '/gateway/ {print $2}')
-    docker run --rm -e ROUTER="${router:-192.168.1.1}" "${RUN[@]}" "$IMAGE" bash -c '
+    # router is this computer's real default gateway, which a plain container can reach.
+    router=$(default_router)
+    docker run --rm -e ROUTER="$router" "${RUN[@]}" "$IMAGE" bash -c '
       pass() { printf "  ok    %s\n" "$1"; }; fail() { printf "  FAIL  %s\n" "$1"; bad=1; }; bad=0
       [ "$(id -un)" = imd ] && pass "runs as imd, not root" || fail "runs as $(id -un)"
       grep -q "^CapEff:\s*0*$" /proc/self/status && pass "no capabilities" || fail "has capabilities"
